@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 
 
 class DevicePoll(BaseModel):
@@ -14,3 +14,6 @@ class UpdateRequest(DevicePoll):
 class UpdateResponse(BaseModel):
     update_available: bool
     update_url: Optional[str] = None
+    payload_offset: Optional[int] = None
+    payload_size: Optional[int] = None
+    payload_headers: Optional[List[str]] = None
