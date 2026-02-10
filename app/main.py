@@ -1,6 +1,6 @@
 import logging
 from fastapi import FastAPI
-from app.routes import poll, update
+from app.routes import poll, update, admin
 
 # Configure logging
 logging.basicConfig(
@@ -22,3 +22,6 @@ async def startup_event():
 
 app.include_router(poll.router, prefix="/device")
 app.include_router(update.router, prefix="/device")
+app.include_router(poll.router, prefix="/device")
+app.include_router(update.router, prefix="/device")
+app.include_router(admin.router, prefix="/admin")

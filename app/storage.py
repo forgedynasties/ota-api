@@ -5,6 +5,7 @@ from datetime import datetime
 
 DATA_DIR = "data"
 DEVICES_FILE = os.path.join(DATA_DIR, "devices.json")
+CONFIG_FILE = os.path.join(DATA_DIR, "update_config.json")
 
 _lock = threading.Lock()
 
@@ -38,3 +39,12 @@ def update_device(serial: str, build_id: str):
     }
 
     save_devices(devices)
+
+def get_all_devices() -> dict:
+    return load_devices()
+
+def save_update_config(config_data: dict):
+    _ensure_files()
+    with _lock:
+        with open(CONFIG_FILE, "w") as f:
+            json.dump(config_data, f, indent=2)

@@ -17,3 +17,10 @@ class UpdateResponse(BaseModel):
     payload_offset: Optional[int] = None
     payload_size: Optional[int] = None
     payload_headers: Optional[List[str]] = None
+
+class UpdateConfigModel(BaseModel):
+    latest_build_id: str
+    update_url: str
+    payload_offset: int
+    payload_size: int
+    payload_headers: List[str]
