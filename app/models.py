@@ -24,3 +24,18 @@ class UpdateConfigModel(BaseModel):
     payload_offset: int
     payload_size: int
     payload_headers: List[str]
+
+class GroupUpdateConfig(BaseModel):
+    """The actual update payload for a specific group"""
+    latest_build_id: str
+    update_url: str
+    payload_offset: int
+    payload_size: int
+    payload_headers: List[str]
+    enabled: bool = True  # Your requirement: enable/disable per group
+
+class GroupModel(BaseModel):
+    """The Group container"""
+    name: str  # e.g., "beta-testers", "internal-qa", "production"
+    config: GroupUpdateConfig
+    allowlist: List[str]  # List of serial numbers

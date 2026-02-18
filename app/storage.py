@@ -6,6 +6,7 @@ from datetime import datetime
 DATA_DIR = "data"
 DEVICES_FILE = os.path.join(DATA_DIR, "devices.json")
 CONFIG_FILE = os.path.join(DATA_DIR, "update_config.json")
+GROUPS_FILE = os.path.join(DATA_DIR, "groups.json")
 
 _lock = threading.Lock()
 
@@ -13,8 +14,9 @@ _lock = threading.Lock()
 def _ensure_files():
     os.makedirs(DATA_DIR, exist_ok=True)
     if not os.path.exists(DEVICES_FILE):
-        with open(DEVICES_FILE, "w") as f:
-            json.dump({}, f)
+        with open(DEVICES_FILE, "w") as f: json.dump({}, f)
+    if not os.path.exists(GROUPS_FILE):
+        with open(GROUPS_FILE, "w") as f: json.dump([], f) # Starts as an empty list
 
 
 def load_devices() -> dict:
@@ -41,10 +43,32 @@ def update_device(serial: str, build_id: str):
     save_devices(devices)
 
 def get_all_devices() -> dict:
-    return load_devices()
+    devices = load_devices()
+    # Sort by key (serial number) and reconstruct the dict
+    sorted_devices = dict(sorted(devices.items()))
+    return sorted_devices
 
 def save_update_config(config_data: dict):
     _ensure_files()
     with _lock:
         with open(CONFIG_FILE, "w") as f:
             json.dump(config_data, f, indent=2)
+
+def load_groups() -> list:
+    _ensure_files()
+    with _lock:
+        with open(GROUPS_FILE, "r") as f:
+            return json.load(f)
+
+def save_groups(groups: list):
+    with _lock:
+        with open(GROUPS_FILE, "w") as f:
+            json.dump(groups, f, indent=2)
+
+def find_group_for_device(serial: str):
+    """Returns the group object if the serial is in its allowlist"""
+    groups = load_groups()
+    for group in groups:
+        if serial in group.get("allowlist", []):
+            return group
+    return None

@@ -1,33 +1,34 @@
 import logging
 from fastapi import APIRouter
 from app.models import UpdateRequest, UpdateResponse
-from app.storage import update_device
 from app.config import get_update_config
+from app.storage import update_device, find_group_for_device
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 @router.post("/check-update", response_model=UpdateResponse)
 def check_update(payload: UpdateRequest):
-    # 1. Log the check-in and update local storage
     logger.info(f"Update check: Serial={payload.serial_number}, Current Build={payload.build_id}")
     update_device(serial=payload.serial_number, build_id=payload.build_id)
 
-    # 2. Get the hardcoded config
-    config = get_update_config()
-    if not config:
-        logger.warning("No update_config.json found!")
-        return UpdateResponse(update_available=False)
-
-    # 3. THIS IS THE BUILD ID CHECK
-    latest_build = config.get("latest_build_id")
+    group = find_group_for_device(payload.serial_number)
     
-    if payload.build_id == latest_build:
-        logger.info(f"Device {payload.serial_number} is already up to date.")
+    if not group:
+        logger.warning(f"Device {payload.serial_number} is not in any group allowlist. No update available.")
         return UpdateResponse(update_available=False)
 
-    # 4. If they don't match, return the update details
-    logger.info(f"Update available for {payload.serial_number}: {latest_build}")
+    config = group.get("config", {})
+    if not config.get("enabled", False):
+        logger.info(f"Update group '{group['name']}' is currently disabled.")
+        return UpdateResponse(update_available=False)
+
+    latest_build = config.get("latest_build_id")
+    if payload.build_id == latest_build:
+        logger.info(f"Device {payload.serial_number} is already on latest build for group '{group['name']}'.")
+        return UpdateResponse(update_available=False)
+
+    logger.info(f"Update available for {payload.serial_number} in group '{group['name']}': {latest_build}")
     return UpdateResponse(
         update_available=True,
         update_url=config.get("update_url"),
