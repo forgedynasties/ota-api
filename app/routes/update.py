@@ -19,6 +19,12 @@ def check_update(payload: UpdateRequest):
         return UpdateResponse(update_available=False)
 
     config = group.get("config", {})
+    
+    # Verify config has required fields for OTA
+    if not config or not all(key in config for key in ["latest_build_id", "update_url", "payload_size"]):
+        logger.warning(f"Group '{group['name']}' does not have a valid OTA config. No update available.")
+        return UpdateResponse(update_available=False)
+    
     if not config.get("enabled", False):
         logger.info(f"Update group '{group['name']}' is currently disabled.")
         return UpdateResponse(update_available=False)
