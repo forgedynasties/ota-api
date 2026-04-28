@@ -48,11 +48,11 @@ def ui_get_edit_form(request: Request, name: str):
         
         <div class="form-grid">
             <div class="form-group">
-                <label for="build-id">Build ID <span style="color: var(--danger-color);">*</span></label>
+                <label for="build-id">Build ID <span style="color: #555;">*</span></label>
                 <input type="text" id="build-id" name="latest_build_id" value="{config['latest_build_id']}" required>
             </div>
             <div class="form-group">
-                <label for="update-url">Update URL <span style="color: var(--danger-color);">*</span></label>
+                <label for="update-url">Update URL <span style="color: #555;">*</span></label>
                 <input type="text" id="update-url" name="update_url" value="{config['update_url']}" required>
             </div>
         </div>
@@ -63,7 +63,7 @@ def ui_get_edit_form(request: Request, name: str):
                 <input type="number" id="payload-offset" name="payload_offset" value="{config['payload_offset']}">
             </div>
             <div class="form-group">
-                <label for="payload-size">Payload Size <span style="color: var(--danger-color);">*</span></label>
+                <label for="payload-size">Payload Size <span style="color: #555;">*</span></label>
                 <input type="number" id="payload-size" name="payload_size" value="{config['payload_size']}" required>
             </div>
         </div>
@@ -86,24 +86,46 @@ def ui_devices_form(request: Request, name: str):
     groups = load_groups()
     group = next((g for g in groups if g['name'] == name), None)
     allowlist = group.get('allowlist', [])
-    
+    is_all_devices = group.get('all_devices', False)
+
     devices_html = "".join([f"""
         <div class="device-item">
             <span><strong>{device}</strong></span>
-            <button type="button" class="btn-outline btn-small" hx-post="/admin/ui/groups/{name}/remove-device" 
+            <button type="button" class="btn-outline btn-small" hx-post="/admin/ui/groups/{name}/remove-device"
                     hx-vals='{{"serial": "{device}"}}' hx-target="#view">Remove</button>
         </div>
     """ for device in allowlist])
-    
+
+    all_devices_banner = ""
+    if is_all_devices:
+        all_devices_banner = f"""
+        <div style="background: #e8e8e8; border: 1px solid #aaa; padding: 1rem; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between;">
+            <div>
+                <strong>Global Update Active</strong>
+                <div style="font-size: 0.85rem; color: #555; margin-top: 0.25rem;">All devices not in a specific group will receive this update.</div>
+            </div>
+            <button class="btn-outline btn-small" hx-post="/admin/ui/groups/{name}/toggle-all-devices" hx-target="#view">Disable Global</button>
+        </div>
+        """
+    else:
+        all_devices_banner = f"""
+        <div style="border: 1px solid #aaa; padding: 1rem; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between;">
+            <div style="font-size: 0.9rem; color: var(--text-secondary);">Enable to push this update to <strong>all devices</strong> not in a specific group.</div>
+            <button class="btn-outline btn-small" hx-post="/admin/ui/groups/{name}/toggle-all-devices" hx-target="#view">Enable Global</button>
+        </div>
+        """
+
     html = f"""
     <div>
         <h3>Manage Devices: {name}</h3>
-        
-        <h4>Current Devices ({len(allowlist)})</h4>
-        <div style="border: 1px solid var(--border-color); border-radius: 8px; max-height: 300px; overflow-y: auto;">
+
+        {all_devices_banner}
+
+        <h4>Allowlist ({len(allowlist)} devices)</h4>
+        <div style="border: 1px solid #aaa; max-height: 300px; overflow-y: auto;">
             {devices_html if allowlist else '<div style="padding: 1.5rem; color: var(--text-secondary); text-align: center;"><em>No devices in this group yet.</em></div>'}
         </div>
-        
+
         <h4 style="margin-top: 2rem;">Add Device to Group</h4>
         <form hx-post="/admin/ui/groups/{name}/add-device" hx-target="#view">
             <div class="form-group">
@@ -114,7 +136,7 @@ def ui_devices_form(request: Request, name: str):
                 </div>
             </div>
         </form>
-        
+
         <div class="action-buttons" style="margin-top: 2rem;">
             <button type="button" class="btn-secondary" onclick="closeModal()">Done</button>
         </div>
@@ -122,9 +144,20 @@ def ui_devices_form(request: Request, name: str):
     """
     return HTMLResponse(content=html)
 
+
+@router.post("/ui/groups/{name}/toggle-all-devices", response_class=HTMLResponse)
+def ui_toggle_all_devices(request: Request, name: str):
+    groups = load_groups()
+    for g in groups:
+        if g['name'] == name:
+            g['all_devices'] = not g.get('all_devices', False)
+            break
+    save_groups(groups)
+    return ui_groups(request)
+
 @router.get("/dashboard", response_class=HTMLResponse)
 def get_dashboard(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+    return templates.TemplateResponse(request, "index.html")
 
 @router.get("/ui/overview", response_class=HTMLResponse)
 def ui_overview(request: Request):
@@ -272,9 +305,11 @@ def ui_groups(request: Request):
         allowlist = g.get('allowlist', [])
         device_count = len(allowlist)
         is_enabled = config.get('enabled', False)
-        
+        is_all_devices = g.get('all_devices', False)
+
         status_badge = '<span class="status-badge status-enabled">ENABLED</span>' if is_enabled else '<span class="status-badge status-disabled">DISABLED</span>'
-        
+        devices_cell = '<span class="status-badge status-active">ALL DEVICES</span>' if is_all_devices else f'<strong>{device_count}</strong>'
+
         html += f"""
                 <tr>
                     <td><strong>{name}</strong></td>
@@ -283,7 +318,7 @@ def ui_groups(request: Request):
                         {status_badge}
                         <button class="btn-outline btn-small" hx-post='/admin/ui/groups/{name}/toggle' hx-target='#view' style='margin-left: 0.5rem;'>Toggle</button>
                     </td>
-                    <td><strong>{device_count}</strong></td>
+                    <td>{devices_cell}</td>
                     <td>
                         <button class="btn-outline btn-small" hx-get='/admin/ui/groups/{name}/edit-form' hx-target='#modal-content' onclick='openModal()'>Edit</button>
                         <button class="btn-outline btn-small" hx-get='/admin/ui/groups/{name}/devices-form' hx-target='#modal-content' onclick='openModal()'>Devices</button>
@@ -343,18 +378,18 @@ def ui_create_group_form(request: Request):
         
         <div class="form-grid">
             <div class="form-group">
-                <label for="group-name">Group Name <span style="color: var(--danger-color);">*</span></label>
+                <label for="group-name">Group Name <span style="color: #555;">*</span></label>
                 <input type="text" id="group-name" name="name" required placeholder="e.g., internal-beta">
             </div>
             <div class="form-group">
-                <label for="build-id">Build ID <span style="color: var(--danger-color);">*</span></label>
+                <label for="build-id">Build ID <span style="color: #555;">*</span></label>
                 <input type="text" id="build-id" name="latest_build_id" required placeholder="e.g., v2.0.1-beta">
             </div>
         </div>
         
         <div class="form-grid">
             <div class="form-group">
-                <label for="update-url">Update URL <span style="color: var(--danger-color);">*</span></label>
+                <label for="update-url">Update URL <span style="color: #555;">*</span></label>
                 <input type="text" id="update-url" name="update_url" required placeholder="https://cdn.example.com/update.bin">
             </div>
             <div class="form-group">
@@ -371,7 +406,7 @@ def ui_create_group_form(request: Request):
                 <input type="number" id="payload-offset" name="payload_offset" value="0">
             </div>
             <div class="form-group">
-                <label for="payload-size">Payload Size <span style="color: var(--danger-color);">*</span></label>
+                <label for="payload-size">Payload Size <span style="color: #555;">*</span></label>
                 <input type="number" id="payload-size" name="payload_size" required>
             </div>
         </div>
@@ -384,12 +419,23 @@ METADATA_HASH=..."></textarea>
         </div>
         
         <div class="form-group">
+            <label>
+                <input type="checkbox" id="all-devices-check" name="all_devices" value="true"
+                       onchange="document.getElementById('allowlist-section').style.display = this.checked ? 'none' : 'block'">
+                Apply to ALL devices (global fallback)
+            </label>
+            <small style="color: var(--text-secondary); display: block; margin-top: 0.25rem;">
+                When enabled, any device not in a specific group will receive this update.
+            </small>
+        </div>
+
+        <div id="allowlist-section" class="form-group">
                 <label for="allowlist">Device Serials <span style="font-size: 0.85rem; color: var(--text-secondary);">(One per line)</span></label>
             <textarea id="allowlist" name="allowlist" placeholder="AIO-001
 AIO-002
 AIO-003"></textarea>
         </div>
-        
+
         <div class="action-buttons">
             <button type="button" class="btn-secondary" onclick="closeModal()">Cancel</button>
             <button type="submit" class="btn-primary">Create Group</button>
@@ -408,16 +454,18 @@ def ui_create_group(
     payload_size: int = Form(...),
     payload_headers: str = Form(default=""),
     allowlist: str = Form(default=""),
-    enabled: str = Form(default="false")
+    enabled: str = Form(default="false"),
+    all_devices: str = Form(default="false")
 ):
     headers_list = [h.strip() for h in payload_headers.split("\n") if h.strip()]
     devices_list = [d.strip() for d in allowlist.split("\n") if d.strip()]
-    
+
     groups = load_groups()
-    
+
     new_group = {
         "name": name,
         "allowlist": devices_list,
+        "all_devices": all_devices == "true",
         "config": {
             "enabled": enabled == "true",
             "latest_build_id": latest_build_id,

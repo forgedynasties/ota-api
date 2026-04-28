@@ -66,9 +66,12 @@ def save_groups(groups: list):
             json.dump(groups, f, indent=2)
 
 def find_group_for_device(serial: str):
-    """Returns the group object if the serial is in its allowlist"""
+    """Returns the group object if the serial is in its allowlist, or an all_devices group as fallback"""
     groups = load_groups()
+    all_devices_fallback = None
     for group in groups:
         if serial in group.get("allowlist", []):
             return group
-    return None
+        if group.get("all_devices", False) and all_devices_fallback is None:
+            all_devices_fallback = group
+    return all_devices_fallback
