@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request, Form
 from typing import List
 from app.models import GroupModel
-from app.storage import get_all_devices, load_groups, save_groups
+from app.storage import get_all_devices, load_groups, save_groups, get_group_adoption_stats, find_group_for_device_from_groups
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -10,17 +10,17 @@ templates = Jinja2Templates(directory="templates")
 
 @router.post("/ui/groups/{name}/edit", response_class=HTMLResponse)
 def ui_edit_group(
-    request: Request, 
-    name: str, 
+    request: Request,
+    name: str,
     latest_build_id: str = Form(...),
     update_url: str = Form(...),
     payload_offset: int = Form(...),
     payload_size: int = Form(...),
-    payload_headers: str = Form(...) # Received as a long string from textarea
+    payload_headers: str = Form(...),
+    priority: int = Form(default=0)
 ):
-    # Convert newline-separated string back into a list of strings
     headers_list = [h.strip() for h in payload_headers.split("\n") if h.strip()]
-    
+
     groups = load_groups()
     for g in groups:
         if g['name'] == name:
@@ -29,8 +29,9 @@ def ui_edit_group(
                 "update_url": update_url,
                 "payload_offset": payload_offset,
                 "payload_size": payload_size,
-                "payload_headers": headers_list # Save as list
+                "payload_headers": headers_list,
             })
+            g['priority'] = priority
     save_groups(groups)
     return ui_groups(request)
 
@@ -42,37 +43,46 @@ def ui_get_edit_form(request: Request, name: str):
     
     current_headers = "\n".join(config.get('payload_headers', []))
     
+    current_priority = group.get('priority', 0)
     html = f"""
     <form hx-post="/admin/ui/groups/{name}/edit" hx-target="#view">
         <h3>Edit Group: {name}</h3>
-        
+
         <div class="form-grid">
             <div class="form-group">
-                <label for="build-id">Build ID <span style="color: #555;">*</span></label>
+                <label for="build-id">Build ID <span style="color:#555;">*</span></label>
                 <input type="text" id="build-id" name="latest_build_id" value="{config['latest_build_id']}" required>
             </div>
             <div class="form-group">
-                <label for="update-url">Update URL <span style="color: #555;">*</span></label>
+                <label for="update-url">Update URL <span style="color:#555;">*</span></label>
                 <input type="text" id="update-url" name="update_url" value="{config['update_url']}" required>
             </div>
         </div>
-        
+
         <div class="form-grid">
             <div class="form-group">
                 <label for="payload-offset">Payload Offset</label>
                 <input type="number" id="payload-offset" name="payload_offset" value="{config['payload_offset']}">
             </div>
             <div class="form-group">
-                <label for="payload-size">Payload Size <span style="color: #555;">*</span></label>
+                <label for="payload-size">Payload Size <span style="color:#555;">*</span></label>
                 <input type="number" id="payload-size" name="payload_size" value="{config['payload_size']}" required>
             </div>
         </div>
-        
+
         <div class="form-group">
-                <label for="payload-headers">Payload Headers <span style="font-size: 0.85rem; color: var(--text-secondary);">(One per line)</span></label>
+            <label for="payload-headers">Payload Headers <span style="font-size:0.85rem;color:#555;">(One per line)</span></label>
             <textarea id="payload-headers" name="payload_headers" rows="5">{current_headers}</textarea>
         </div>
-        
+
+        <div class="form-grid">
+            <div class="form-group">
+                <label for="priority-edit">Priority</label>
+                <input type="number" id="priority-edit" name="priority" value="{current_priority}" min="0">
+                <small style="color:#555;">Higher = matched first when serial is in multiple groups.</small>
+            </div>
+        </div>
+
         <div class="action-buttons">
             <button type="button" class="btn-secondary" onclick="closeModal()">Cancel</button>
             <button type="submit" class="btn-primary">Save Changes</button>
@@ -163,15 +173,27 @@ def get_dashboard(request: Request):
 def ui_overview(request: Request):
     devices = get_all_devices()
     groups = load_groups()
-    
+
     total_devices = len(devices)
     enabled_groups = sum(1 for g in groups if g.get('config', {}).get('enabled', False))
     total_groups = len(groups)
-    
+
+    # Fleet-wide adoption: devices currently on the latest build of their group
+    fleet_adopted = 0
+    fleet_in_scope = 0
+    for g in groups:
+        if not g.get('config', {}).get('enabled', False):
+            continue
+        stats = get_group_adoption_stats(g, devices)
+        fleet_adopted += stats["adopted"]
+        fleet_in_scope += stats["total"]
+
+    adoption_pct = round(fleet_adopted / fleet_in_scope * 100) if fleet_in_scope else 0
+
     html = f"""
     <div class="overview-container">
         <h2>Dashboard Overview</h2>
-        
+
         <div class="stats-grid">
             <div class="stat-card stat-devices">
                 <div class="stat-number">{total_devices}</div>
@@ -185,8 +207,12 @@ def ui_overview(request: Request):
                 <div class="stat-number">{enabled_groups}</div>
                 <div class="stat-label">Active Groups</div>
             </div>
+            <div class="stat-card">
+                <div class="stat-number">{fleet_adopted}/{fleet_in_scope}</div>
+                <div class="stat-label">Fleet Updated ({adoption_pct}%)</div>
+            </div>
         </div>
-        
+
         <section>
             <h3>Quick Actions</h3>
             <div class="quick-actions">
@@ -199,8 +225,8 @@ def ui_overview(request: Request):
         <section>
             <h3>System Status</h3>
             <div class="info-box success">
-                <strong>✓ System Healthy</strong><br>
-                All {total_devices} devices are connected and {total_groups} update groups configured.
+                <strong>System Healthy</strong><br>
+                {total_devices} devices connected, {total_groups} groups configured, {adoption_pct}% of fleet on latest build.
             </div>
         </section>
     </div>
@@ -209,8 +235,10 @@ def ui_overview(request: Request):
 
 @router.get("/ui/devices", response_class=HTMLResponse)
 def ui_devices(request: Request):
+    from datetime import datetime as dt
     devices = get_all_devices()
-    
+    groups = load_groups()
+
     if not devices:
         return HTMLResponse(content="""
         <div>
@@ -222,59 +250,70 @@ def ui_devices(request: Request):
         """)
 
     total_devices = len(devices)
-    
+
     html = f"""
     <div>
-        <h2>Device Fleet <span style="font-size: 0.7em; color: var(--text-secondary);">({total_devices} devices)</span></h2>
-        
+        <h2>Device Fleet ({total_devices} devices)</h2>
+
         <div class="table-container">
             <table role="grid">
                 <thead>
                     <tr>
                         <th>Serial Number</th>
-                        <th>Current Build ID</th>
+                        <th>Build</th>
+                        <th>Group</th>
+                        <th>Update Status</th>
                         <th>Last Check-in</th>
                     </tr>
                 </thead>
                 <tbody>
     """
-    
+
     for sn, data in devices.items():
-        last_seen = data['last_seen']
         try:
-            from datetime import datetime
-            dt = datetime.fromisoformat(last_seen.replace('Z', '+00:00'))
-            formatted_time = dt.strftime('%Y-%m-%d %H:%M:%S')
-        except:
-            formatted_time = last_seen
-        
+            formatted_time = dt.fromisoformat(data['last_seen'].replace('Z', '+00:00')).strftime('%Y-%m-%d %H:%M')
+        except Exception:
+            formatted_time = data.get('last_seen', '—')
+
+        group = find_group_for_device_from_groups(sn, groups)
+        group_cell = f'<code>{group["name"]}</code>' if group else '<span style="color:#aaa;">unassigned</span>'
+
+        # Determine update status
+        if group is None:
+            status_html = '<span class="status-badge status-disabled">UNASSIGNED</span>'
+        else:
+            latest = group.get("config", {}).get("latest_build_id")
+            if data.get("build_id") == latest:
+                status_html = '<span class="status-badge status-enabled">UP TO DATE</span>'
+            elif data.get("update_offered_build") == latest:
+                status_html = '<span class="status-badge">OFFERED</span>'
+            else:
+                status_html = '<span class="status-badge status-disabled">PENDING</span>'
+
         html += f"""
                     <tr>
                         <td><strong>{sn}</strong></td>
-                        <td><code>{data['build_id']}</code></td>
+                        <td><code>{data.get('build_id', '—')}</code></td>
+                        <td>{group_cell}</td>
+                        <td>{status_html}</td>
                         <td><small>{formatted_time}</small></td>
                     </tr>
         """
-    
+
     html += """
                 </tbody>
             </table>
         </div>
-        
-        <div class="info-box" style="margin-top: 2rem;">
-            <strong>Fleet Statistics</strong><br>
-            Total Devices: <strong>{}</strong> | All devices are online and responding to polls.
-        </div>
     </div>
-    """.format(total_devices)
-    
+    """
     return HTMLResponse(content=html)
 
 @router.get("/ui/groups", response_class=HTMLResponse)
 def ui_groups(request: Request):
-    groups = load_groups()
+    groups = sorted(load_groups(), key=lambda g: g.get("priority", 0), reverse=True)
+    devices = get_all_devices()
     html = "<h2>Update Groups</h2>"
-    
+
     if not groups:
         html += """
         <div class="info-box">
@@ -283,35 +322,47 @@ def ui_groups(request: Request):
         <button class="btn-primary" hx-get='/admin/ui/groups/create-form' hx-target='#modal-content' onclick='openModal()'>+ Create First Group</button>
         """
         return HTMLResponse(content=html)
-    
-    html += f"""
+
+    html += """
     <div class="table-container">
         <table role="grid">
             <thead>
                 <tr>
+                    <th>Priority</th>
                     <th>Group Name</th>
                     <th>Build ID</th>
                     <th>Status</th>
                     <th>Devices</th>
+                    <th>Adoption</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
     """
-    
+
     for g in groups:
         name = g['name']
         config = g.get('config', {})
         allowlist = g.get('allowlist', [])
-        device_count = len(allowlist)
         is_enabled = config.get('enabled', False)
         is_all_devices = g.get('all_devices', False)
+        priority = g.get('priority', 0)
 
         status_badge = '<span class="status-badge status-enabled">ENABLED</span>' if is_enabled else '<span class="status-badge status-disabled">DISABLED</span>'
-        devices_cell = '<span class="status-badge status-active">ALL DEVICES</span>' if is_all_devices else f'<strong>{device_count}</strong>'
+        devices_cell = '<span class="status-badge status-active">ALL DEVICES</span>' if is_all_devices else f'<strong>{len(allowlist)}</strong>'
+
+        stats = get_group_adoption_stats(g, devices)
+        if stats["total"] > 0:
+            pct = round(stats["adopted"] / stats["total"] * 100)
+            adoption_cell = f'<strong>{stats["adopted"]}/{stats["total"]}</strong> ({pct}%)'
+            if stats["offered"] > 0:
+                adoption_cell += f'<br><small style="color:#555;">{stats["offered"]} offered</small>'
+        else:
+            adoption_cell = '<span style="color:#aaa;">—</span>'
 
         html += f"""
                 <tr>
+                    <td><code>{priority}</code></td>
                     <td><strong>{name}</strong></td>
                     <td><code>{config.get('latest_build_id')}</code></td>
                     <td>
@@ -319,6 +370,7 @@ def ui_groups(request: Request):
                         <button class="btn-outline btn-small" hx-post='/admin/ui/groups/{name}/toggle' hx-target='#view' style='margin-left: 0.5rem;'>Toggle</button>
                     </td>
                     <td>{devices_cell}</td>
+                    <td style="font-size:0.9rem;">{adoption_cell}</td>
                     <td>
                         <button class="btn-outline btn-small" hx-get='/admin/ui/groups/{name}/edit-form' hx-target='#modal-content' onclick='openModal()'>Edit</button>
                         <button class="btn-outline btn-small" hx-get='/admin/ui/groups/{name}/devices-form' hx-target='#modal-content' onclick='openModal()'>Devices</button>
@@ -326,13 +378,13 @@ def ui_groups(request: Request):
                     </td>
                 </tr>
         """
-        
+
     html += """
             </tbody>
         </table>
     </div>
     """
-    
+
     html += "<button class='btn-primary' style='margin-top: 1.5rem;' hx-get='/admin/ui/groups/create-form' hx-target='#modal-content' onclick='openModal()'>+ New Group</button>"
     return HTMLResponse(content=html)
 
@@ -418,13 +470,21 @@ FILE_SIZE=...
 METADATA_HASH=..."></textarea>
         </div>
         
+        <div class="form-grid">
+            <div class="form-group">
+                <label for="priority">Priority</label>
+                <input type="number" id="priority" name="priority" value="0" min="0">
+                <small style="color:#555;">Higher = matched first when serial is in multiple groups.</small>
+            </div>
+        </div>
+
         <div class="form-group">
             <label>
                 <input type="checkbox" id="all-devices-check" name="all_devices" value="true"
                        onchange="document.getElementById('allowlist-section').style.display = this.checked ? 'none' : 'block'">
                 Apply to ALL devices (global fallback)
             </label>
-            <small style="color: var(--text-secondary); display: block; margin-top: 0.25rem;">
+            <small style="color:#555; display: block; margin-top: 0.25rem;">
                 When enabled, any device not in a specific group will receive this update.
             </small>
         </div>
@@ -455,7 +515,8 @@ def ui_create_group(
     payload_headers: str = Form(default=""),
     allowlist: str = Form(default=""),
     enabled: str = Form(default="false"),
-    all_devices: str = Form(default="false")
+    all_devices: str = Form(default="false"),
+    priority: int = Form(default=0)
 ):
     headers_list = [h.strip() for h in payload_headers.split("\n") if h.strip()]
     devices_list = [d.strip() for d in allowlist.split("\n") if d.strip()]
@@ -466,6 +527,7 @@ def ui_create_group(
         "name": name,
         "allowlist": devices_list,
         "all_devices": all_devices == "true",
+        "priority": priority,
         "config": {
             "enabled": enabled == "true",
             "latest_build_id": latest_build_id,

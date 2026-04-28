@@ -2,7 +2,7 @@ import logging
 from fastapi import APIRouter
 from app.models import UpdateRequest, UpdateResponse
 from app.config import get_update_config
-from app.storage import update_device, find_group_for_device
+from app.storage import update_device, find_group_for_device, record_update_offered
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -35,6 +35,7 @@ def check_update(payload: UpdateRequest):
         return UpdateResponse(update_available=False)
 
     logger.info(f"Update available for {payload.serial_number} in group '{group['name']}': {latest_build}")
+    record_update_offered(serial=payload.serial_number, build_id=latest_build)
     return UpdateResponse(
         update_available=True,
         update_url=config.get("update_url"),
