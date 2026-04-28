@@ -18,6 +18,14 @@ class UpdateResponse(BaseModel):
     payload_size: Optional[int] = None
     payload_headers: Optional[List[str]] = None
 
+class UpdateStatusReport(BaseModel):
+    serial_number: str
+    build_id: str
+    phase: str  # downloading | installing | complete | failed | idle
+    progress: Optional[int] = None
+    error: Optional[str] = None
+
+
 class UpdateConfigModel(BaseModel):
     latest_build_id: str
     update_url: str

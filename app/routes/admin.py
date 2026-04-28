@@ -292,7 +292,29 @@ def ui_devices(request: Request):
         group = find_group_for_device_from_groups(sn, groups)
         group_cell = f'<code>{group["name"]}</code>' if group else '<span style="color:#aaa;">unassigned</span>'
 
-        if group is None:
+        update_phase = data.get("update_phase")
+        update_progress = data.get("update_progress") or 0
+        status_age = None
+        if data.get("update_status_at"):
+            try:
+                status_age = (now - dt.fromisoformat(data["update_status_at"])).total_seconds()
+            except Exception:
+                pass
+
+        active_phase = update_phase in ("downloading", "installing") and status_age is not None and status_age < 300
+
+        if active_phase:
+            label = "DOWNLOADING" if update_phase == "downloading" else "INSTALLING"
+            status_html = (
+                f'<span class="status-badge">{label}</span>'
+                f'<div style="display:flex;align-items:center;gap:0.4rem;margin-top:0.3rem;">'
+                f'<div style="background:#ddd;border-radius:3px;width:70px;height:6px;overflow:hidden;">'
+                f'<div style="background:#007aff;height:6px;width:{update_progress}%;"></div></div>'
+                f'<small>{update_progress}%</small></div>'
+            )
+        elif update_phase == "failed" and status_age is not None and status_age < 3600:
+            status_html = '<span class="status-badge status-disabled">UPDATE FAILED</span>'
+        elif group is None:
             status_html = '<span class="status-badge status-disabled">UNASSIGNED</span>'
         else:
             latest = group.get("config", {}).get("latest_build_id")

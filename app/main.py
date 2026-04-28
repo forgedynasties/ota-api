@@ -22,6 +22,4 @@ async def startup_event():
 
 app.include_router(poll.router, prefix="/device")
 app.include_router(update.router, prefix="/device")
-app.include_router(poll.router, prefix="/device")
-app.include_router(update.router, prefix="/device")
 app.include_router(admin.router, prefix="/admin")

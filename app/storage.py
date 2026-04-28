@@ -42,6 +42,9 @@ def update_device(serial: str, build_id: str):
         "update_offered_build": existing.get("update_offered_build"),
         "update_offered_at": existing.get("update_offered_at"),
         "update_adopted_at": existing.get("update_adopted_at"),
+        "update_phase": existing.get("update_phase"),
+        "update_progress": existing.get("update_progress"),
+        "update_status_at": existing.get("update_status_at"),
     }
 
     # Detect adoption: device came back on the build we offered it
@@ -65,6 +68,17 @@ def record_update_offered(serial: str, build_id: str):
         dev["update_adopted_at"] = None
     dev["update_offered_build"] = build_id
     dev["update_offered_at"] = datetime.utcnow().isoformat()
+    save_devices(devices)
+
+
+def record_update_status(serial: str, phase: str, progress: int = None):
+    devices = load_devices()
+    if serial not in devices:
+        return
+    dev = devices[serial]
+    dev["update_phase"] = phase
+    dev["update_progress"] = progress
+    dev["update_status_at"] = datetime.utcnow().isoformat()
     save_devices(devices)
 
 

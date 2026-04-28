@@ -1,8 +1,8 @@
 import logging
 from fastapi import APIRouter
-from app.models import UpdateRequest, UpdateResponse
+from app.models import UpdateRequest, UpdateResponse, UpdateStatusReport
 from app.config import get_update_config
-from app.storage import update_device, find_group_for_device, record_update_offered
+from app.storage import update_device, find_group_for_device, record_update_offered, record_update_status
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -43,3 +43,14 @@ def check_update(payload: UpdateRequest):
         payload_size=config.get("payload_size"),
         payload_headers=config.get("payload_headers")
     )
+
+
+@router.post("/update-status")
+def report_update_status(payload: UpdateStatusReport):
+    logger.info(f"Update status: Serial={payload.serial_number} phase={payload.phase} progress={payload.progress}")
+    record_update_status(
+        serial=payload.serial_number,
+        phase=payload.phase,
+        progress=payload.progress,
+    )
+    return {"status": "ok"}
