@@ -174,7 +174,15 @@ def ui_overview(request: Request):
     devices = get_all_devices()
     groups = load_groups()
 
+    from datetime import datetime as _dt
+    def _is_active(d):
+        try:
+            return (_dt.utcnow() - _dt.fromisoformat(d.get('last_seen', '').replace('Z', '+00:00')).replace(tzinfo=None)).total_seconds() < 600
+        except Exception:
+            return False
+
     total_devices = len(devices)
+    active_devices = sum(1 for d in devices.values() if _is_active(d))
     enabled_groups = sum(1 for g in groups if g.get('config', {}).get('enabled', False))
     total_groups = len(groups)
 
@@ -197,7 +205,7 @@ def ui_overview(request: Request):
         <div class="stats-grid">
             <div class="stat-card stat-devices">
                 <div class="stat-number">{total_devices}</div>
-                <div class="stat-label">Connected Devices</div>
+                <div class="stat-label">Total Devices ({active_devices} active)</div>
             </div>
             <div class="stat-card">
                 <div class="stat-number">{total_groups}</div>
@@ -269,16 +277,21 @@ def ui_devices(request: Request):
                 <tbody>
     """
 
+    now = dt.utcnow()
     for sn, data in devices.items():
         try:
-            formatted_time = dt.fromisoformat(data['last_seen'].replace('Z', '+00:00')).strftime('%Y-%m-%d %H:%M')
+            last_seen_dt = dt.fromisoformat(data['last_seen'].replace('Z', '+00:00')).replace(tzinfo=None)
+            formatted_time = last_seen_dt.strftime('%Y-%m-%d %H:%M')
+            is_active = (now - last_seen_dt).total_seconds() < 600
         except Exception:
             formatted_time = data.get('last_seen', '—')
+            is_active = False
+
+        active_badge = '<span class="status-badge status-enabled" style="margin-right:0.4rem;">ACTIVE</span>' if is_active else ''
 
         group = find_group_for_device_from_groups(sn, groups)
         group_cell = f'<code>{group["name"]}</code>' if group else '<span style="color:#aaa;">unassigned</span>'
 
-        # Determine update status
         if group is None:
             status_html = '<span class="status-badge status-disabled">UNASSIGNED</span>'
         else:
@@ -292,7 +305,7 @@ def ui_devices(request: Request):
 
         html += f"""
                     <tr>
-                        <td><strong>{sn}</strong></td>
+                        <td>{active_badge}<strong>{sn}</strong></td>
                         <td><code>{data.get('build_id', '—')}</code></td>
                         <td>{group_cell}</td>
                         <td>{status_html}</td>

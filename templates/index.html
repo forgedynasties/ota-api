@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OTA Admin</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23000'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='monospace' font-size='18' fill='%23fff'>OTA</text></svg>">
     <script src="https://unpkg.com/htmx.org@1.9.10"></script>
     <style>
         :root {
@@ -248,12 +249,7 @@
         </ul>
     </nav>
 
-    <main id="view">
-        <div style="text-align: center; padding: 3rem 1rem;">
-            <h2 style="border: none; justify-content: center;">OTA Admin Dashboard</h2>
-            <p>Manage OTA updates and device groups.</p>
-            <button class="btn-primary" hx-get="/admin/ui/overview" hx-target="#view">View Dashboard</button>
-        </div>
+    <main id="view" hx-get="/admin/ui/overview" hx-trigger="load" hx-target="#view">
     </main>
 
     <div id="modal" class="modal">
